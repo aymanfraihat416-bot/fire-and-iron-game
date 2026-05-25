@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fire & Iron — Attacker's Trial</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@400;600&display=swap" rel="stylesheet">
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+
+html, body {
+  width: 100%; height: 100%;
+  background: #0a0503;
+  overflow: hidden;
+  font-family: 'Cinzel', serif;
+  color: #f0d080;
+}
+
+#game-canvas {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  background: radial-gradient(ellipse at 50% 90%, #3a0800 0%, #1a0300 40%, #0a0503 100%);
+  overflow: hidden;
+}
+
+/* Embers */
+.ember {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: rise linear infinite;
+}
+@keyframes rise {
+  0%   { transform: translateY(0) translateX(0) scale(1); opacity: 0.9; }
+  100% { transform: translateY(-110vh) translateX(var(--drift)) scale(0); opacity: 0; }
+}
+
+/* HUD */
+#hud {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 18px 28px;
+  z-index: 100;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(0,0,0,0.7) 0%, transparent 100%);
+}
+.stat-block { display: flex; flex-direction: column; gap: 4px; }
+.stat-label { font-size: 11px; letter-spacing: 3px; color: #b86020; text-transform: uppercase; }
+.stat-value {
+  font-size: 30px; font-weight: 700;
+  color: #ff9030;
+  text-shadow: 0 0 20px #ff4400, 0 0 40px #ff220050;
+  font-family: 'Cinzel Decorative', serif;
+  line-height: 1;
+}
+.health-bar-bg {
+  width: 180px; height: 9px;
+  background: #2a0a00;
+  border: 1px solid #8b2000;
+  border-radius: 5px;
+  overflow: hidden;
+  margin-top: 4px;
+}
+.health-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #cc2200, #ff6600, #ffaa00);
+  border-radius: 5px;
+  transition: width 0.3s;
+}
+
+/* Wave banner */
+#wave-banner {
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  z-index: 200;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+#wave-banner.show { opacity: 1; }
+#wave-banner h2 {
+  font-family: 'Cinzel Decorative', serif;
+  font-size: 56px;
+  color: #ff4400;
+  text-shadow: 0 0 30px #ff4400, 0 0 80px #ff220088;
+  letter-spacing: 8px;
+}
+#wave-banner p {
+  font-size: 15px; color: #ffaa44;
+  letter-spacing: 8px; margin-top: 8px;
+  text-transform: uppercase;
+}
+
+/* Battlefield */
+#battlefield {
+  position: absolute;
+  top: 90px; bottom: 110px;
+  left: 0; right: 0;
+}
+
+/* Ground */
+#ground {
+  position: absolute;
+  bottom: 110px; left: 0; right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #663300 20%, #cc6600 50%, #663300 80%, transparent);
+  box-shadow: 0 0 24px #cc330066;
+  z-index: 10;
+}
+
+/* Player */
+#player {
+  position: absolute;
+  bottom: 0; left: 50%;
+  transform: translateX(-50%);
+  width: 70px; height: 90px;
+  z-index: 50;
+}
+
+/* Enemy */
+.enemy {
+  position: absolute;
+  width: 55px; height: 68px;
+  z-index: 40;
+  cursor: pointer;
+  transition: opacity 0.3s, transform 0.3s;
+}
+.enemy svg { width: 100%; height: 100%; }
+.enemy-hp {
+  position: absolute;
+  top: -13px; left: 50%;
+  transform: translateX(-50%);
+  width: 44px; height: 5px;
+  background: #1a0000;
+  border: 1px solid #cc0000;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.enemy-hp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #cc0000, #ff4400);
+  transition: width 0.15s;
+}
+
+@keyframes shake {
+  0%,100% { transform: translateX(0); }
+  25%      { transform: translateX(-5px); }
+  75%      { transform: translateX(5px); }
+}
+.enemy.hit { animation: shake 0.2s ease; }
+
+/* Projectile */
+.projectile {
+  position: absolute;
+  pointer-events: none;
+  z-index: 60;
+  transform: translate(-50%, -50%);
+}
+
+/* Impact */
+.impact {
+  position: absolute;
+  pointer-events: none;
+  z-index: 70;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  animation: impact-anim 0.4s ease-out forwards;
+}
+@keyframes impact-anim {
+  0%   { transform: translate(-50%,-50%) scale(0); opacity: 1; }
+  100% { transform: translate(-50%,-50%) scale(2.8); opacity: 0; }
+}
+
+/* Floating damage */
+.dmg-float {
+  position: absolute;
+  pointer-events: none;
+  z-index: 80;
+  font-family: 'Cinzel Decorative', serif;
+  font-weight: 900;
+  transform: translateX(-50%);
+  animation: float-up 0.9s ease-out forwards;
+}
+@keyframes float-up {
+  0%   { transform: translateX(-50%) translateY(0); opacity: 1; }
+  100% { transform: translateX(-50%) translateY(-70px); opacity: 0; }
+}
+
+/* Controls bar */
+#controls {
+  position: absolute;
+  bottom: 0; left: 0; right: 0;
+  height: 110px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  background: linear-gradient(0deg, rgba(0,0,0,0.9) 0%, transparent 100%);
+  z-index: 100;
+}
+.action-btn {
+  background: none;
+  border: 2px solid #993300;
+  color: #ff6600;
+  font-family: 'Cinzel', serif;
+  font-size: 13px;
+  letter-spacing: 2px;
+  padding: 12px 28px;
+  cursor: pointer;
+  border-radius: 3px;
+  transition: all 0.2s;
+  text-transform: uppercase;
+  position: relative;
+  overflow: hidden;
+  min-width: 130px;
+}
+.action-btn:hover:not(.cooldown) {
+  background: #3a0800;
+  border-color: #ff4400;
+  color: #ffcc44;
+  box-shadow: 0 0 20px #ff220055;
+}
+.action-btn:active:not(.cooldown) { transform: scale(0.95); }
+.action-btn.cooldown { opacity: 0.4; cursor: not-allowed; }
+.action-btn .cooldown-fill {
+  position: absolute; bottom: 0; left: 0;
+  height: 3px; background: #ff4400;
+  transition: width 0.1s linear;
+}
+.btn-icon { font-size: 22px; display: block; margin-bottom: 3px; }
+.key-hint {
+  position: absolute; top: -9px; right: -9px;
+  background: #1a0a00; border: 1px solid #664422;
+  color: #ffaa44; font-size: 10px;
+  width: 20px; height: 20px;
+  border-radius: 3px;
+  display: flex; align-items: center; justify-content: center;
+}
+
+/* Combo */
+#combo-text {
+  position: absolute;
+  top: 100px; left: 50%;
+  transform: translateX(-50%);
+  font-family: 'Cinzel Decorative', serif;
+  font-size: 16px; color: #ffaa22;
+  letter-spacing: 4px;
+  text-shadow: 0 0 12px #ff6600;
+  pointer-events: none; z-index: 100;
+  opacity: 0; transition: opacity 0.3s;
+}
+#combo-text.show { opacity: 1; }
+
+/* Screen flash */
+#screen-flash {
+  position: fixed; inset: 0;
+  pointer-events: none; z-index: 500; opacity: 0;
+}
+
+/* Overlays */
+.screen-overlay {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,0.88);
+  z-index: 900;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  text-align: center;
+}
+.screen-overlay h1 {
+  font-family: 'Cinzel Decorative', serif;
+  font-size: 64px; letter-spacing: 4px; margin-bottom: 16px;
+  line-height: 1.1;
+}
+.screen-overlay p {
+  font-size: 15px; color: #cc8844;
+  letter-spacing: 3px; margin-bottom: 28px;
+}
+.key-guide {
+  display: flex; gap: 36px;
+  margin-bottom: 36px;
+  font-size: 13px; color: #997744; letter-spacing: 2px;
+}
+.start-btn {
+  background: none;
+  border: 2px solid #cc4400;
+  color: #ff8822;
+  font-family: 'Cinzel', serif;
+  font-size: 16px; letter-spacing: 4px;
+  padding: 14px 52px;
+  cursor: pointer; text-transform: uppercase;
+  transition: all 0.3s; border-radius: 2px;
+}
+.start-btn:hover {
+  background: #3a0800;
+  box-shadow: 0 0 30px #ff440055;
+  color: #ffdd66;
+}
+
+/* Enemy name label */
+.enemy-name {
+  position: absolute;
+  bottom: -16px; left: 50%;
+  transform: translateX(-50%);
+  font-size: 9px; letter-spacing: 1px;
+  color: #cc8844; white-space: nowrap;
+  text-transform: uppercase;
+}
+</style>
+</head>
+<body>
+
+<div id="game-canvas">
+  <div id="screen-flash"></div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div class="stat-block">
+      <span class="stat-label">Score</span>
+      <span class="stat-value" id="score-display">0</span>
+    </div>
+    <div class="stat-block" style="align-items:center">
+      <span class="stat-label" style="text-align:center">Wave</span>
+      <span class="stat-value" id="wave-display">—</span>
+    </div>
+    <div class="stat-block" style="align-items:flex-end">
+      <span class="stat-label" style="text-align:right">Health</span>
+      <div class="health-bar-bg">
+        <div class="health-bar-fill" id="health-bar" style="width:100%"></div>
+      </div>
+      <span class="stat-label" id="hp-text" style="margin-top:3px;text-align:right">100 / 100</span>
+    </div>
+  </div>
+
+  <div id="combo-text">COMBO ×<span id="combo-num">2</span></div>
+  <div id="wave-banner">
+    <h2>WAVE <span id="wave-num-display">1</span></h2>
+    <p>— Prepare for battle —</p>
+  </div>
+
+  <div id="ground"></div>
+
+  <div id="battlefield">
+    <div id="player">
+      <svg viewBox="0 0 70 90" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="35" cy="50" rx="28" ry="38" fill="#ff220010"/>
+        <rect x="22" y="66" width="11" height="22" rx="3" fill="#aa4400"/>
+        <rect x="37" y="66" width="11" height="22" rx="3" fill="#cc5500"/>
+        <rect x="16" y="34" width="38" height="34" rx="5" fill="#cc4400"/>
+        <rect x="20" y="37" width="30" height="28" rx="4" fill="#ee5500"/>
+        <rect x="22" y="39" width="26" height="18" rx="3" fill="#556677"/>
+        <rect x="25" y="42" width="20" height="12" rx="2" fill="#778899"/>
+        <ellipse cx="35" cy="48" rx="6" ry="7" fill="#ff4400"/>
+        <ellipse cx="35" cy="48" rx="4" ry="5" fill="#ffaa00"/>
+        <ellipse cx="35" cy="48" rx="2" ry="2.5" fill="#ffffff"/>
+        <rect x="22" y="16" width="26" height="20" rx="5" fill="#cc4400"/>
+        <rect x="19" y="12" width="32" height="14" rx="5" fill="#556677"/>
+        <rect x="21" y="10" width="28" height="10" rx="3" fill="#778899"/>
+        <rect x="22" y="18" width="26" height="7" rx="3" fill="#ff4400" opacity="0.9"/>
+        <rect x="24" y="19" width="22" height="5" rx="2" fill="#ffaa00" opacity="0.9"/>
+        <rect x="7" y="32" width="13" height="12" rx="3" fill="#556677"/>
+        <rect x="50" y="32" width="13" height="12" rx="3" fill="#556677"/>
+        <rect x="51" y="34" width="10" height="36" rx="3" fill="#334455"/>
+        <rect x="53" y="32" width="6" height="46" rx="1.5" fill="#aabbcc"/>
+        <rect x="49" y="46" width="14" height="5" rx="1.5" fill="#778899"/>
+        <polygon points="56,32 53,40 59,40" fill="#ddeeff"/>
+        <ellipse cx="56" cy="29" rx="4" ry="6" fill="#ff4400" opacity="0.8"/>
+        <ellipse cx="56" cy="27" rx="2.5" ry="4" fill="#ffaa00" opacity="0.9"/>
+        <ellipse cx="56" cy="25" rx="1.2" ry="2.5" fill="#ffee88"/>
+        <rect x="9" y="34" width="10" height="34" rx="3" fill="#334455"/>
+        <rect x="3" y="34" width="16" height="26" rx="3" fill="#445566"/>
+        <rect x="5" y="36" width="12" height="22" rx="2" fill="#556677"/>
+        <ellipse cx="11" cy="47" rx="4" ry="5" fill="#cc3300"/>
+        <ellipse cx="11" cy="47" rx="2" ry="3" fill="#ff6600"/>
+      </svg>
+    </div>
+  </div>
+
+  <!-- Controls -->
+  <div id="controls">
+    <button class="action-btn" id="btn-fire" onclick="playerAttack('fire')">
+      <span class="key-hint">Q</span>
+      <span class="btn-icon">🔥</span>
+      Fire Blast
+      <div class="cooldown-fill" id="cd-fire" style="width:0%"></div>
+    </button>
+    <button class="action-btn" id="btn-iron" onclick="playerAttack('iron')">
+      <span class="key-hint">W</span>
+      <span class="btn-icon">⚔️</span>
+      Iron Strike
+      <div class="cooldown-fill" id="cd-iron" style="width:0%"></div>
+    </button>
+    <button class="action-btn" id="btn-combo" onclick="playerAttack('combo')">
+      <span class="key-hint">E</span>
+      <span class="btn-icon">💥</span>
+      Inferno Blade
+      <div class="cooldown-fill" id="cd-combo" style="width:0%"></div>
+    </button>
+  </div>
+</div>
+
+<!-- Start Screen -->
+<div class="screen-overlay" id="start-screen">
+  <h1 style="color:#ff4400;text-shadow:0 0 40px #ff2200,0 0 80px #ff220066;">FIRE &amp;<br>IRON</h1>
+  <p>An attacker's trial — forge your legend</p>
+  <div class="key-guide">
+    <span>Q — Fire Blast</span>
+    <span>W — Iron Strike</span>
+    <span>E — Inferno Blade</span>
+  </div>
+  <button class="start-btn" onclick="startGame()">⚔ Begin the Trial ⚔</button>
+</div>
+
+<!-- Game Over -->
+<div class="screen-overlay" id="gameover-screen" style="display:none">
+  <h1 style="color:#cc2200;text-shadow:0 0 40px #aa0000;">YOU FELL</h1>
+  <p>The iron grows cold. The fire fades.</p>
+  <div style="font-family:'Cinzel Decorative',serif;font-size:40px;color:#ff8822;margin-bottom:8px;" id="final-score">0</div>
+  <div style="color:#887755;letter-spacing:3px;font-size:13px;margin-bottom:32px;">FINAL SCORE • WAVE <span id="final-wave">1</span></div>
+  <button class="start-btn" onclick="startGame()">Rise Again</button>
+</div>
+
+<!-- Victory -->
+<div class="screen-overlay" id="victory-screen" style="display:none">
+  <h1 style="color:#ffaa00;text-shadow:0 0 40px #ff8800;">VICTORY!</h1>
+  <p>The enemies are vanquished. You reign supreme.</p>
+  <div style="font-family:'Cinzel Decorative',serif;font-size:40px;color:#ffdd44;margin-bottom:8px;" id="victory-score">0</div>
+  <div style="color:#887755;letter-spacing:3px;font-size:13px;margin-bottom:32px;">FINAL SCORE — ALL 5 WAVES CLEARED</div>
+  <button class="start-btn" onclick="startGame()">Fight Again</button>
+</div>
+
+<script>
+const WAVES = [
+  { enemies: 3,  hp: 30,  speed: 0.28, reward: 100 },
+  { enemies: 5,  hp: 45,  speed: 0.38, reward: 180 },
+  { enemies: 7,  hp: 65,  speed: 0.48, reward: 300 },
+  { enemies: 10, hp: 90,  speed: 0.58, reward: 450 },
+  { enemies: 12, hp: 120, speed: 0.70, reward: 700 },
+];
+
+const ATTACKS = {
+  fire:  { dmg: 25, color: '#ff4400', size: 18, cooldown: 1200, cdId: 'cd-fire',  btnId: 'btn-fire'  },
+  iron:  { dmg: 38, color: '#88ccff', size: 15, cooldown: 1800, cdId: 'cd-iron',  btnId: 'btn-iron'  },
+  combo: { dmg: 75, color: '#ffaa00', size: 24, cooldown: 4000, cdId: 'cd-combo', btnId: 'btn-combo' },
+};
+
+const ENEMY_TYPES = ['iron-knight', 'fire-imp', 'iron-golem'];
+const ENEMY_NAMES = { 'iron-knight':'Iron Knight', 'fire-imp':'Fire Imp', 'iron-golem':'Iron Golem' };
+
+let G = {};
+
+function resetGame() {
+  G = {
+    running: false,
+    score: 0,
+    wave: 0,
+    hp: 100,
+    maxHp: 100,
+    enemies: [],
+    projectiles: [],
+    cooldowns: { fire: 0, iron: 0, combo: 0 },
+    combo: 0,
+    comboTimer: null,
+    animFrame: null,
+    waveSpawning: false,
+    spawnedCount: 0,
+    targetCount: 0,
+  };
+}
+
+function startGame() {
+  document.getElementById('start-screen').style.display = 'none';
+  document.getElementById('gameover-screen').style.display = 'none';
+  document.getElementById('victory-screen').style.display = 'none';
+
+  resetGame();
+
+  const bf = document.getElementById('battlefield');
+  bf.querySelectorAll('.enemy, .projectile, .dmg-float, .impact').forEach(e => e.remove());
+
+  G.running = true;
+  updateHUD();
+  spawnWave();
+  if (G.animFrame) cancelAnimationFrame(G.animFrame);
+  requestAnimationFrame(gameLoop);
+}
+
+function spawnWave() {
+  G.wave++;
+  if (G.wave > WAVES.length) { showVictory(); return; }
+
+  const wd = WAVES[G.wave - 1];
+  G.targetCount = wd.enemies;
+  G.spawnedCount = 0;
+  G.waveSpawning = true;
+
+  document.getElementById('wave-display').textContent = G.wave;
+  document.getElementById('wave-num-display').textContent = G.wave;
+  const banner = document.getElementById('wave-banner');
+  banner.classList.add('show');
+  setTimeout(() => banner.classList.remove('show'), 2500);
+
+  for (let i = 0; i < wd.enemies; i++) {
+    setTimeout(() => {
+      if (!G.running) return;
+      createEnemy(wd);
+      G.spawnedCount++;
+    }, 500 + i * 600);
+  }
+}
+
+function createEnemy(wd) {
+  const bf = document.getElementById('battlefield');
+  const bfW = bf.clientWidth;
+  const bfH = bf.clientHeight;
+
+  const side = Math.random() < 0.5 ? 'left' : 'right';
+  const startX = side === 'left' ? -60 : bfW + 10;
+  const startY = bfH - 68 - Math.random() * (bfH * 0.25);
+  const type = ENEMY_TYPES[Math.floor(Math.random() * ENEMY_TYPES.length)];
+  const hp = wd.hp + (Math.random() * 25 | 0);
+
+  const el = document.createElement('div');
+  el.className = 'enemy';
+  el.style.left = startX + 'px';
+  el.style.top = startY + 'px';
+  el.innerHTML = `
+    <div class="enemy-hp"><div class="enemy-hp-fill"></div></div>
+    ${getEnemySVG(type)}
+    <div class="enemy-name">${ENEMY_NAMES[type]}</div>
+  `;
+  bf.appendChild(el);
+
+  const enemy = {
+    el, hp, maxHp: hp, x: startX, y: startY,
+    side, type,
+    speed: wd.speed + Math.random() * 0.15,
+    dead: false,
+    attackTimer: 0,
+    reward: (wd.reward / wd.enemies) | 0,
+  };
+  G.enemies.push(enemy);
+  return enemy;
+}
+
+function getEnemySVG(type) {
+  if (type === 'iron-knight') return `<svg viewBox="0 0 55 68" xmlns="http://www.w3.org/2000/svg">
+    <rect x="17" y="42" width="9" height="22" rx="3" fill="#334455"/>
+    <rect x="29" y="42" width="9" height="22" rx="3" fill="#334455"/>
+    <rect x="11" y="24" width="33" height="20" rx="3" fill="#445566"/>
+    <rect x="14" y="26" width="27" height="16" rx="2" fill="#556677"/>
+    <rect x="5"  y="23" width="10" height="12" rx="3" fill="#334455"/>
+    <rect x="40" y="23" width="10" height="12" rx="3" fill="#334455"/>
+    <rect x="15" y="9"  width="25" height="17" rx="5" fill="#445566"/>
+    <rect x="17" y="16" width="21" height="7"  rx="3" fill="#cc0000" opacity="0.9"/>
+    <rect x="19" y="17" width="17" height="5"  rx="2" fill="#ff2200" opacity="0.8"/>
+    <rect x="46" y="26" width="5" height="28" rx="1" fill="#778899"/>
+    <polygon points="48.5,26 46,33 51,33" fill="#aabbcc"/>
+  </svg>`;
+
+  if (type === 'fire-imp') return `<svg viewBox="0 0 55 68" xmlns="http://www.w3.org/2000/svg">
+    <ellipse cx="27" cy="52" rx="18" ry="14" fill="#cc2200"/>
+    <rect x="17" y="52" width="9" height="14" rx="3" fill="#aa1a00"/>
+    <rect x="29" y="52" width="9" height="14" rx="3" fill="#aa1a00"/>
+    <ellipse cx="27" cy="50" rx="16" ry="12" fill="#dd3300"/>
+    <ellipse cx="27" cy="50" rx="12" ry="9" fill="#ee4400"/>
+    <ellipse cx="27" cy="24" rx="15" ry="18" fill="#cc2200"/>
+    <ellipse cx="27" cy="22" rx="12" ry="14" fill="#dd3300"/>
+    <polygon points="16,10 13,2 21,12" fill="#cc2200"/>
+    <polygon points="38,10 41,2 33,12" fill="#cc2200"/>
+    <ellipse cx="21" cy="21" rx="4" ry="4" fill="#ffaa00"/>
+    <ellipse cx="33" cy="21" rx="4" ry="4" fill="#ffaa00"/>
+    <ellipse cx="21" cy="21" rx="2" ry="2" fill="#111"/>
+    <ellipse cx="33" cy="21" rx="2" ry="2" fill="#111"/>
+    <path d="M20,30 Q27,35 34,30" stroke="#ffaa00" stroke-width="2" fill="none"/>
+    <ellipse cx="27" cy="40" rx="9" ry="6" fill="#ff4400" opacity="0.55"/>
+    <ellipse cx="27" cy="38" rx="6" ry="4" fill="#ffaa00" opacity="0.65"/>
+  </svg>`;
+
+  // iron-golem
+  return `<svg viewBox="0 0 55 68" xmlns="http://www.w3.org/2000/svg">
+    <rect x="13" y="46" width="13" height="20" rx="3" fill="#334455"/>
+    <rect x="29" y="46" width="13" height="20" rx="3" fill="#334455"/>
+    <rect x="8"  y="20" width="39" height="30" rx="4" fill="#445566"/>
+    <rect x="11" y="23" width="33" height="24" rx="3" fill="#556677"/>
+    <rect x="14" y="26" width="27" height="15" rx="2" fill="#6677aa"/>
+    <rect x="2"  y="20" width="10" height="18" rx="3" fill="#334455"/>
+    <rect x="43" y="20" width="10" height="18" rx="3" fill="#334455"/>
+    <rect x="13" y="7"  width="29" height="15" rx="5" fill="#445566"/>
+    <rect x="16" y="10" width="23" height="10" rx="3" fill="#556688"/>
+    <rect x="19" y="13" width="17" height="5"  rx="2" fill="#ffaa00" opacity="0.6"/>
+    <rect x="1"  y="32" width="5" height="24" rx="1" fill="#778899"/>
+    <polygon points="1,32 3.5,26 6,32" fill="#aabbcc"/>
+    <rect x="49" y="32" width="5" height="24" rx="1" fill="#778899"/>
+    <polygon points="49,32 51.5,26 54,32" fill="#aabbcc"/>
+  </svg>`;
+}
+
+let lastTs = 0;
+function gameLoop(ts) {
+  const dt = Math.min(ts - lastTs, 50);
+  lastTs = ts;
+
+  if (!G.running) { G.animFrame = requestAnimationFrame(gameLoop); return; }
+
+  const bf = document.getElementById('battlefield');
+  const bfW = bf.clientWidth;
+  const bfH = bf.clientHeight;
+  const pX = bfW / 2;
+  const pY = bfH;
+
+  // Move enemies
+  for (const e of G.enemies) {
+    if (e.dead) continue;
+    const dx = pX - e.x - 27;
+    const dy = pY - e.y - 68;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    if (dist < 75) {
+      e.attackTimer += dt;
+      if (e.attackTimer > 1100) {
+        e.attackTimer = 0;
+        takeDamage(7 + (Math.random() * 10 | 0));
+        screenFlash('#ff000044');
+      }
+    } else {
+      e.x += (dx / dist) * e.speed * dt * 0.06;
+      e.y += (dy / dist) * e.speed * dt * 0.06;
+      e.el.style.left = e.x + 'px';
+      e.el.style.top  = e.y + 'px';
+    }
+  }
+
+  // Move projectiles
+  for (const p of G.projectiles) {
+    if (p.done) continue;
+    const t = p.target;
+    if (t.dead) { p.done = true; p.el.remove(); continue; }
+    const tx = t.x + 27;
+    const ty = t.y + 34;
+    const dx = tx - p.x;
+    const dy = ty - p.y;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    if (dist < 22) {
+      applyHit(t, p.dmg, p.color);
+      p.done = true;
+      p.el.remove();
+    } else {
+      p.x += (dx / dist) * p.speed;
+      p.y += (dy / dist) * p.speed;
+      p.el.style.left = p.x + 'px';
+      p.el.style.top  = p.y + 'px';
+    }
+  }
+  G.projectiles = G.projectiles.filter(p => !p.done);
+
+  // Update cooldown bars
+  const now = Date.now();
+  for (const [key, atk] of Object.entries(ATTACKS)) {
+    const rem = Math.max(0, G.cooldowns[key] - now);
+    const pct = (rem / atk.cooldown) * 100;
+    document.getElementById(atk.cdId).style.width = pct + '%';
+    document.getElementById(atk.btnId).classList.toggle('cooldown', pct > 0);
+  }
+
+  // Check wave clear
+  const alive = G.enemies.filter(e => !e.dead);
+  const doneSpawning = G.spawnedCount >= G.targetCount;
+  if (doneSpawning && alive.length === 0) {
+    G.waveSpawning = false;
+    G.running = false;
+    setTimeout(() => {
+      G.enemies = [];
+      if (G.wave >= WAVES.length) showVictory();
+      else { G.running = true; spawnWave(); }
+    }, 1800);
+  }
+
+  G.animFrame = requestAnimationFrame(gameLoop);
+}
+
+function playerAttack(type) {
+  if (!G.running) return;
+  const atk = ATTACKS[type];
+  const now = Date.now();
+  if (G.cooldowns[type] > now) return;
+  G.cooldowns[type] = now + atk.cooldown;
+
+  const alive = G.enemies.filter(e => !e.dead);
+  if (!alive.length) return;
+
+  const bf = document.getElementById('battlefield');
+  const pX = bf.clientWidth / 2;
+  alive.sort((a, b) => Math.abs(a.x - pX) - Math.abs(b.x - pX));
+  const targets = type === 'combo' ? alive.slice(0, 3) : [alive[0]];
+  targets.forEach(t => launchProjectile(type, t));
+
+  G.combo++;
+  clearTimeout(G.comboTimer);
+  G.comboTimer = setTimeout(() => { G.combo = 0; hideCombo(); }, 2500);
+  if (G.combo > 1) showCombo();
+}
+
+function launchProjectile(type, target) {
+  const atk = ATTACKS[type];
+  const bf = document.getElementById('battlefield');
+  const player = document.getElementById('player');
+  const bfRect = bf.getBoundingClientRect();
+  const pRect = player.getBoundingClientRect();
+
+  const sx = pRect.left - bfRect.left + pRect.width * 0.85;
+  const sy = pRect.top  - bfRect.top  + pRect.height * 0.3;
+  const s = atk.size;
+  const dmg = (atk.dmg * (1 + (G.combo - 1) * 0.12)) | 0;
+
+  const el = document.createElement('div');
+  el.className = 'projectile';
+  el.style.left = sx + 'px';
+  el.style.top  = sy + 'px';
+  el.innerHTML = `<svg width="${s*2.2}" height="${s*2.2}" viewBox="0 0 44 44" xmlns="http://www.w3.org/2000/svg">
+    <ellipse cx="22" cy="22" rx="16" ry="11" fill="${atk.color}" opacity="0.25"/>
+    <ellipse cx="22" cy="22" rx="10" ry="7"  fill="${atk.color}" opacity="0.65"/>
+    <ellipse cx="22" cy="22" rx="5"  ry="4"  fill="${atk.color}"/>
+    <ellipse cx="22" cy="22" rx="2"  ry="2"  fill="#fff" opacity="0.85"/>
+  </svg>`;
+  bf.appendChild(el);
+
+  G.projectiles.push({ el, x: sx, y: sy, target, type, dmg, color: atk.color, speed: 9, done: false });
+}
+
+function applyHit(enemy, dmg, color) {
+  enemy.hp -= dmg;
+
+  const bf = document.getElementById('battlefield');
+  const ex = enemy.x + 27;
+  const ey = enemy.y + 15;
+
+  // Damage float
+  const df = document.createElement('div');
+  df.className = 'dmg-float';
+  df.style.left = ex + 'px';
+  df.style.top  = ey + 'px';
+  df.style.color = color;
+  df.style.fontSize = dmg >= 60 ? '24px' : '17px';
+  df.style.textShadow = `0 0 12px ${color}`;
+  df.textContent = dmg;
+  bf.appendChild(df);
+  setTimeout(() => df.remove(), 900);
+
+  // Impact ring
+  const imp = document.createElement('div');
+  imp.className = 'impact';
+  imp.style.cssText = `left:${ex}px;top:${ey+28}px;width:36px;height:36px;background:${color};`;
+  bf.appendChild(imp);
+  setTimeout(() => imp.remove(), 420);
+
+  // Shake
+  enemy.el.classList.remove('hit');
+  void enemy.el.offsetWidth;
+  enemy.el.classList.add('hit');
+
+  if (enemy.hp <= 0) killEnemy(enemy);
+  else {
+    const fill = enemy.el.querySelector('.enemy-hp-fill');
+    if (fill) fill.style.width = Math.max(0, enemy.hp / enemy.maxHp * 100) + '%';
+  }
+}
+
+function killEnemy(enemy) {
+  enemy.dead = true;
+  const bonus = 1 + (G.combo * 0.08);
+  G.score += (enemy.reward * bonus) | 0;
+
+  screenFlash('#ff660022');
+
+  const bf = document.getElementById('battlefield');
+  const ex = enemy.x + 27, ey = enemy.y + 34;
+  for (let i = 0; i < 8; i++) {
+    const sp = document.createElement('div');
+    sp.style.cssText = `position:absolute;left:${ex}px;top:${ey}px;width:5px;height:5px;background:#ff4400;border-radius:50%;pointer-events:none;z-index:90;`;
+    sp.style.animation = `rise 0.7s ease-out forwards`;
+    sp.style.setProperty('--drift', (Math.random()*80-40)+'px');
+    sp.style.animationDelay = (Math.random()*0.2)+'s';
+    bf.appendChild(sp);
+    setTimeout(() => sp.remove(), 900);
+  }
+
+  enemy.el.style.transform = 'scale(1.4)';
+  enemy.el.style.opacity = '0';
+  setTimeout(() => enemy.el.remove(), 350);
+
+  updateHUD();
+}
+
+function takeDamage(dmg) {
+  G.hp = Math.max(0, G.hp - dmg);
+  updateHUD();
+  if (G.hp <= 0) gameOver();
+}
+
+function updateHUD() {
+  document.getElementById('score-display').textContent = G.score;
+  document.getElementById('wave-display').textContent = G.wave || '—';
+  const pct = (G.hp / G.maxHp * 100).toFixed(0);
+  document.getElementById('health-bar').style.width = pct + '%';
+  document.getElementById('hp-text').textContent = G.hp + ' / ' + G.maxHp;
+}
+
+function showCombo() {
+  document.getElementById('combo-num').textContent = G.combo;
+  document.getElementById('combo-text').classList.add('show');
+}
+function hideCombo() {
+  document.getElementById('combo-text').classList.remove('show');
+}
+
+function screenFlash(color) {
+  const f = document.getElementById('screen-flash');
+  f.style.background = color;
+  f.style.opacity = '1';
+  setTimeout(() => { f.style.transition = 'opacity 0.3s'; f.style.opacity = '0'; }, 60);
+  setTimeout(() => { f.style.transition = ''; }, 450);
+}
+
+function gameOver() {
+  G.running = false;
+  document.getElementById('final-score').textContent = G.score;
+  document.getElementById('final-wave').textContent = G.wave;
+  document.getElementById('gameover-screen').style.display = 'flex';
+}
+
+function showVictory() {
+  G.running = false;
+  document.getElementById('victory-score').textContent = G.score;
+  document.getElementById('victory-screen').style.display = 'flex';
+}
+
+// Keyboard
+document.addEventListener('keydown', e => {
+  if (e.key === 'q' || e.key === 'Q') playerAttack('fire');
+  if (e.key === 'w' || e.key === 'W') playerAttack('iron');
+  if (e.key === 'e' || e.key === 'E') playerAttack('combo');
+});
+
+// Ambient embers
+(function spawnEmbers() {
+  const c = document.getElementById('game-canvas');
+  for (let i = 0; i < 25; i++) {
+    const em = document.createElement('div');
+    em.className = 'ember';
+    const sz = 2 + Math.random() * 3.5;
+    em.style.cssText = `width:${sz}px;height:${sz}px;left:${Math.random()*100}%;bottom:${Math.random()*25}%;background:${Math.random()<0.5?'#ff4400':'#ffaa00'};animation-duration:${3+Math.random()*5}s;animation-delay:-${Math.random()*7}s;`;
+    em.style.setProperty('--drift', (Math.random()*70-35)+'px');
+    c.appendChild(em);
+  }
+})();
+</script>
+</body>
+</html>
